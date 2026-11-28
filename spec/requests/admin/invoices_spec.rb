@@ -82,6 +82,18 @@ RSpec.describe "Admin Invoices", type: :request do
       expect(item_rows.first['納品日']).to eq('2026/10/03')
     end
 
+    it 'rejects an invalid invoice date in the preview' do
+      get conference_invoices_path(conference), params: {invoice_date: 'not-a-date'}
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it 'rejects an invalid delivery date in the export' do
+      get conference_invoices_path(conference, format: :csv), params: {delivery_date: '2026-02-30'}
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
     it 'clamps a nonpositive starting number to one' do
       get conference_invoices_path(conference, format: :csv), params: {
         invoice_date: '2026-08-16', delivery_date: '2026-10-03', starting_invoice_number: -2,
