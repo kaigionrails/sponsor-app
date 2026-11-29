@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+# Money Forward invoice CSV import format with vertically arranged line items (縦並び).
+# https://biz.moneyforward.com/support/invoice/guide/document02/do019.html
 class MoneyForwardInvoiceCsv
+  # Required csv_type value for this invoice CSV format; Money Forward requires it to remain unchanged.
   CSV_TYPE = 40_101
   NOTE = '払込手数料は、御社のご負担とさせていただきます。'
 

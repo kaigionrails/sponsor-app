@@ -4,7 +4,6 @@ module Admin
   class InvoicesController < Admin::ApplicationController
     before_action :set_conference
 
-    # https://biz.moneyforward.com/support/invoice/faq/invoice/invoice002.html
     def index
       prepare_invoice_inputs
       invoice_csv = MoneyForwardInvoiceCsv.new(
@@ -26,8 +25,8 @@ module Admin
     end
 
     private def prepare_invoice_inputs
-      @invoice_date = params[:invoice_date].present? ? Date.parse(params[:invoice_date]) : Time.zone.today
-      @delivery_date = Date.parse(params[:delivery_date]) if params[:delivery_date].present?
+      @invoice_date = params[:invoice_date].present? ? parse_date(params[:invoice_date].to_s) : Time.zone.today
+      @delivery_date = parse_date(params[:delivery_date].to_s) if params[:delivery_date].present?
       @starting_invoice_number = [params[:starting_invoice_number].to_i, 1].max
       filter_params = invoice_filter_params
       @invoice_filter = InvoiceSponsorshipFilter.new(
@@ -37,6 +36,12 @@ module Admin
         plan_ids: filter_params[:plan_ids],
         customization_filter: filter_params[:customization_filter],
       )
+    end
+
+    private def parse_date(value)
+      Date.parse(value)
+    rescue Date::Error
+      raise ActionController::BadRequest, 'Invalid invoice or delivery date.'
     end
 
     private def export_csv(invoice_csv)

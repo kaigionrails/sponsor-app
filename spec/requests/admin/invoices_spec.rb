@@ -5,6 +5,10 @@ require 'rails_helper'
 RSpec.describe "Admin Invoices", type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
+  let(:csv_rows) { CSV.parse(response.body, headers: true) }
+  let(:invoice_rows) { csv_rows.select { |row| row['行形式'] == '請求書' } }
+  let(:item_rows) { csv_rows.select { |row| row['行形式'] == '品目' } }
+
   let(:conference) { FactoryBot.create(:conference, name: 'Kaigi on Rails 2026') }
   let(:ruby_plan) { FactoryBot.create(:plan, conference:, name: 'Ruby', price: 300_000, price_text: '30万円') }
   let(:gold_plan) { FactoryBot.create(:plan, conference:, name: 'Gold', price: 200_000, price_text: '20万円') }
@@ -51,7 +55,7 @@ RSpec.describe "Admin Invoices", type: :request do
       expect(response.media_type).to eq('text/csv')
       expect(response.headers['Content-Disposition']).to include('kaigi_on_rails_2026_invoices.csv')
       expect(invoice_rows.size).to eq(3)
-      expect(invoice_rows.first.fetch(4)).to eq('2026/08/16')
+      expect(invoice_rows.first['請求日']).to eq('2026/08/16')
     end
 
     it 'passes the selected locale, plan, and customization to the export' do
@@ -65,7 +69,7 @@ RSpec.describe "Admin Invoices", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(invoice_rows.size).to eq(1)
-      expect(invoice_rows.first.fetch(2)).to eq(custom_en_sponsorship.billing_contact.organization)
+      expect(invoice_rows.first['取引先名称']).to eq(custom_en_sponsorship.billing_contact.organization)
     end
 
     it 'passes the specified dates and starting number to the export' do
@@ -74,8 +78,20 @@ RSpec.describe "Admin Invoices", type: :request do
       }
 
       expect(response).to have_http_status(:ok)
-      expect(invoice_rows.first.values_at(4, 6)).to eq(['2026/08/16', '20260816-042'])
-      expect(CSV.parse(response.body).find { |row| row[1] == '品目' }.fetch(28)).to eq('2026/10/03')
+      expect(invoice_rows.first.values_at('請求日', '請求書番号')).to eq(['2026/08/16', '20260816-042'])
+      expect(item_rows.first['納品日']).to eq('2026/10/03')
+    end
+
+    it 'rejects an invalid invoice date in the preview' do
+      get conference_invoices_path(conference), params: {invoice_date: 'not-a-date'}
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it 'rejects an invalid delivery date in the export' do
+      get conference_invoices_path(conference, format: :csv), params: {delivery_date: '2026-02-30'}
+
+      expect(response).to have_http_status(:bad_request)
     end
 
     it 'clamps a nonpositive starting number to one' do
@@ -83,7 +99,7 @@ RSpec.describe "Admin Invoices", type: :request do
         invoice_date: '2026-08-16', delivery_date: '2026-10-03', starting_invoice_number: -2,
       }
 
-      expect(invoice_rows.first.fetch(6)).to eq('20260816-001')
+      expect(invoice_rows.first['請求書番号']).to eq('20260816-001')
     end
 
     it 'does not export CSV without a delivery date' do
@@ -91,6 +107,29 @@ RSpec.describe "Admin Invoices", type: :request do
 
       expect(response).to redirect_to(conference_invoices_path(conference))
       expect(flash[:alert]).to eq('Delivery date is required.')
+    end
+
+    context 'with a separate billing contact' do
+      before do
+        FactoryBot.create(
+          :contact, sponsorship: custom_en_sponsorship, kind: :billing,
+          organization: 'Billing Company', unit: 'Accounting', name: 'Billing Contact'
+        )
+      end
+
+      it 'exports the billing contact instead of the primary contact' do
+        get conference_invoices_path(conference, format: :csv), params: {
+          filters: 1,
+          locales: ['en'],
+          plan_ids: [ruby_plan.id],
+          customization_filter: 'with',
+          delivery_date: '2026-10-03',
+        }
+
+        expect(response).to have_http_status(:ok)
+        expect(invoice_rows.size).to eq(1)
+        expect(invoice_rows.first.values_at('取引先名称', '取引先部署', '取引先担当者氏名')).to eq(['Billing Company', 'Accounting', 'Billing Contact'])
+      end
     end
 
     context 'with no selections' do
@@ -152,9 +191,5 @@ RSpec.describe "Admin Invoices", type: :request do
         expect(response).to have_http_status(:forbidden)
       end
     end
-  end
-
-  private def invoice_rows
-    CSV.parse(response.body).select { |row| row[1] == '請求書' }
   end
 end
